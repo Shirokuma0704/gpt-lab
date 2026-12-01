@@ -29,8 +29,11 @@ def get_pair_counts(ids: list[int]) -> dict[tuple[int, int], int]:
 
     힌트: zip(ids, ids[1:])를 쓰면 인접 쌍을 순회할 수 있습니다.
     """
-    raise NotImplementedError("get_pair_counts를 구현하세요.")
-
+    dict = {}
+    for id_pair in zip(ids, ids[1:]):
+        if id_pair not in dict: dict[id_pair] = 1
+        else: dict[id_pair] += 1
+    return dict
 
 def merge_pair(ids: list[int], pair: tuple[int, int], new_id: int) -> list[int]:
     """
@@ -45,8 +48,27 @@ def merge_pair(ids: list[int], pair: tuple[int, int], new_id: int) -> list[int]:
     - 왼쪽부터 훑으면서 매칭되면 두 칸을 건너뜁니다. 겹쳐서 치환하면 안 됩니다.
     - 입력 리스트를 제자리에서 수정하지 말고 새 리스트를 반환하세요.
     """
-    raise NotImplementedError("merge_pair를 구현하세요.")
+    merged = []
+    id_pair = []
+    skip = False
+    if len(ids) < 2:
+        merged = ids.copy()
+        return merged
+    
+    for id_pair in zip(ids, ids[1:]):
+        if skip is False and id_pair == pair:
+            merged.append(new_id)
+            skip = True
+        else:
+            if skip is True:
+                skip = False
+                continue
 
+            merged.append(id_pair[0])
+            skip = False
+
+    if skip is False: merged.append(id_pair[1])
+    return merged
 
 class BPETokenizer:
     def __init__(self, vocab_size: int = 3000):
@@ -96,7 +118,19 @@ class BPETokenizer:
         self._init_special_tokens()
         ids = [b + BYTE_OFFSET for b in corpus.encode("utf-8")]
         while len(self.id_to_token) < self.vocab_size:
-            raise NotImplementedError("BPETokenizer.train의 병합 루프를 구현하세요.")
+            counts = get_pair_counts(ids)
+            if counts == {}: break
+
+            key = lambda p: (counts[p], -p[0], -p[1])
+            top_pair = max(counts, key = key)
+            if counts[top_pair] < 2: break
+            new_id = len(self.id_to_token)
+            self.id_to_token[new_id] = self.id_to_token[top_pair[0]] + self.id_to_token[top_pair[1]]
+            self.token_to_id[self.id_to_token[top_pair[0]] + self.id_to_token[top_pair[1]]] = new_id
+            self.merges.append(top_pair)
+
+            ids = merge_pair(ids, top_pair, new_id)
+
         return self
 
     def save(self, path):
