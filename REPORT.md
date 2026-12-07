@@ -70,6 +70,23 @@ text
 `tok_emb(in_idx)`는 `(B, T, C)`, `pos_emb(pos_ids)`는 `(T, C)`다. 뒤의 `T, C`가 같은 shape이므로 `pos`는 B마다 똑같이 더해진다(브로드캐스팅). 그래서 문장이 달라도 같은 자리에는 같은 위치 벡터가 더해진다.
 
 ### 2.3 Attention (single-head, causal multi-head)
+
+**head 나누기 (`W_query`, `view`, `transpose`)**
+
+head마다 작은 W를 따로 두지 않고 `W_query` 하나를 썼다. head별 W는 이미 큰 W 안에 들어 있다. 행렬곱에서 출력 j번 칸은 W의 j번 행만으로 만들어지므로, head 1이 쓰는 16~31칸은 16~31행이 만든다(Smoke 설정 `C = 64`, `H = 4`, `D = 16`). 그래서 큰 W로 한 번 곱한 뒤 `view(B, T, H, D)`로 16칸씩 잘라 head에 나눠 줬다.
+
+Day 4 함수 `scaled_dot_product_attention`은 마지막 두 축을 `(T, D)` 표로 보고 token끼리 섞는다. `view` 뒤의 `(B, T, H, D)`를 그대로 넣으면 마지막 두 축이 `(H, D)`라서 token 하나 안의 head끼리 섞게 된다. 그래서 `transpose(1, 2)`로 `(B, H, T, D)`를 만들어 (문장, head)마다 `(T, D)` 표 하나가 되게 했다. transpose 없이 넣으면 mask가 없을 때는 에러 없이 weights `(B, T, H, H)`가 나오고, mask를 넣으면 크기가 안 맞아 `RuntimeError`가 난다.
+
+**causal mask**
+
+미래 칸 점수는 softmax 전에 `-inf`로 채웠다. softmax 한 칸은 `exp(그 칸 점수) / 줄의 exp 합`이고 `exp(-inf) = 0`이라, 미래 칸 비율이 0이 되어 미래가 결과에 영향을 주지 못한다. 0으로 채우면 `exp(0) = 1`이라 미래 칸 비율이 0이 아니게 되어 미래가 섞인다(e^점수 `[1, 3, 1]`이면 미래 20%).
+
+`self.mask`는 `context_length` 크기로 한 번 만들어 두고 `[:T, :T]`만 잘라 썼다. mask는 `(T, T)` 하나지만 뒤의 `(T, T)`가 scores `(B, H, T, T)`와 같아서 앞의 `(B, H)` 칸마다 똑같이 씌워진다(브로드캐스팅).
+
+**head 합치기 (`transpose`, `reshape`, `out_proj`)**
+
+transpose로 바꿨던 자리를 다시 돌리고, `reshape`로 head 4개의 16칸을 이어 붙여 `(B, T, C)`로 맞췄다. `view`는 숫자가 새 순서대로 놓여 있어야 하는데, transpose는 메모리를 바꾸지 않고 읽는 순서만 바꾼다. 그래서 transpose 뒤 `view`는 `RuntimeError: view size is not compatible with input tensor's size and stride`로 멈춘다. 이어 붙이기만 하면 head 결과가 칸만 나눠 나란히 놓여 있으므로, `out_proj`(Linear)를 지나 출력 칸 하나하나가 head 0~3의 결과를 모두 섞어서 받게 했다.
+
 ### 2.4 Block·GPT (LayerNorm, FeedForward, TransformerBlock, GPTModel, `calc_loss_batch`, generation)
 ### 2.5 분류 (`prepare_for_classification`, `last_token_logits`)
 
