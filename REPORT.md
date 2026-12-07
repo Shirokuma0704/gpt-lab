@@ -54,6 +54,21 @@ text
 새 ID는 등록 전에 `len(self.id_to_token)`으로 한 번만 구해서, 세 장부와 `merge_pair`에 같은 값을 쓴다 (5절 `KeyError: 264` 참고).
 
 ### 2.2 Dataset (`GPTDatasetV1`)·Embedding
+
+**`GPTDatasetV1`**
+
+시작 위치를 `range(0, len(token_ids) - max_length, stride)`로 잡았다. target은 input보다 한 칸 더 뒤의 token까지 써야 하므로, 시작 위치는 `len(token_ids) - max_length - 1`까지만 가능하다. 예를 들어 token 9개(`0`~`8`), `max_length = 4`이면 시작 5의 input `[5, 6, 7, 8]`은 만들 수 있지만 target `[6, 7, 8, 9]`의 9가 없어서, 마지막 시작은 4다.
+
+`stride`는 다음 input의 시작점을 정하고, target은 input을 한 칸 민 배열이다. 둘은 따로 움직여서 `stride`를 바꿔도 같은 input의 target은 그대로다. `stride`와 `max_length`가 둘 다 4이면 다음 input `[4, 5, 6, 7]`이 바로 옆에 붙어 나와서, 이것을 `[0, 1, 2, 3]`의 target으로 착각하기 쉽다(실제 target은 `[1, 2, 3, 4]`).
+
+**Embedding (`tok_emb`, `pos_emb`)**
+
+`nn.Embedding`은 표에서 id 번째 행을 꺼내 오는데, 이 꺼내기는 one-hot 줄과 표의 행렬곱과 같은 계산이다. 그래서 미분이 되고 학습된다. 역전파 때도 one-hot이 다시 곱해져서, 이번 입력에서 쓴 행만 기울기를 받고 나머지 행의 기울기는 0이다. 같은 id가 두 번 나오면 그 행의 기울기는 더해진다(`[[1, 4, 1]]`을 넣으면 1번 행 `[2, 2, 2]`, 4번 행 `[1, 1, 1]`).
+
+`pos_ids`는 `torch.arange(T, device=in_idx.device)`로 입력과 같은 device에 만들었다. 연산하는 텐서가 같은 device의 메모리에 있어야 하기 때문이다. GPU에서 위치 번호를 CPU에 만들면 `RuntimeError: Expected all tensors to be on the same device`로 멈춘다.
+
+`tok_emb(in_idx)`는 `(B, T, C)`, `pos_emb(pos_ids)`는 `(T, C)`다. 뒤의 `T, C`가 같은 shape이므로 `pos`는 B마다 똑같이 더해진다(브로드캐스팅). 그래서 문장이 달라도 같은 자리에는 같은 위치 벡터가 더해진다.
+
 ### 2.3 Attention (single-head, causal multi-head)
 ### 2.4 Block·GPT (LayerNorm, FeedForward, TransformerBlock, GPTModel, `calc_loss_batch`, generation)
 ### 2.5 분류 (`prepare_for_classification`, `last_token_logits`)
