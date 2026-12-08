@@ -153,7 +153,12 @@ loss는 `(B, T, V)` logits와 `(B, T)` target을 `(B·T, V)`와 `(B·T,)`로 펼
 loss 변화는 첫 평가(step 0)와 마지막 평가(Smoke step 60, Light step 700, Basic step 600) 값입니다.
 
 - 실행 환경 (로컬 CPU / Colab GPU 등): 로컬 GPU (NVIDIA GeForce RTX 5060 Laptop GPU), Python 3.12.16, torch 2.11.0+cu128. Basic 은 BPE 학습 1242초, encode 338초. Light 사전 학습은 5 epoch 총 9초
-- loss curve: (이미지 첨부) `data/loss_smoke.png`, `data/loss_light.png`, `data/loss_basic.png` 에 저장됨
+- loss curve: `data/loss_smoke.png`, `data/loss_light.png`, `data/loss_basic.png` 에 저장됨
+
+  | Smoke | Light | Basic |
+  | --- | --- | --- |
+  | ![Smoke loss curve](data/loss_smoke.png) | ![Light loss curve](data/loss_light.png) | ![Basic loss curve](data/loss_basic.png) |
+
 - 완료한 가장 큰 규모의 생성 예시 (prompt, 생성 방식, 결과): Basic, prompt `이 영화는`, greedy (`generate_text_simple`, 새 token 50개), 2 epoch 끝:
   ```text
   이 영화는 나은영화.. 이러지지 않는이 가는 드라마 내가 영화.. 이리의 미화가 나서 이리의 미화가 다가 나서 한 영화.. 이리는 드라마 내가 영화! 아야.. 너무 잘
