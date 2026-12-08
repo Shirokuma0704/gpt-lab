@@ -6,7 +6,7 @@
 
 | 반 | 팀명 | 팀원 | 구현·리뷰 방식 |
 |---|---|---|---|
-| | | | |
+| 301 | 1팀 | 백상철, 박시후, 김정희 | Day 2~8 TODO 개인 구현 (`sangcheol` 브랜치), 팀 코드 리뷰·코어타임은 진행하지 않음 |
 
 ---
 
@@ -88,6 +88,31 @@ Day 4 함수 `scaled_dot_product_attention`은 마지막 두 축을 `(T, D)` 표
 transpose로 바꿨던 자리를 다시 돌리고, `reshape`로 head 4개의 16칸을 이어 붙여 `(B, T, C)`로 맞췄다. `view`는 숫자가 새 순서대로 놓여 있어야 하는데, transpose는 메모리를 바꾸지 않고 읽는 순서만 바꾼다. 그래서 transpose 뒤 `view`는 `RuntimeError: view size is not compatible with input tensor's size and stride`로 멈춘다. 이어 붙이기만 하면 head 결과가 칸만 나눠 나란히 놓여 있으므로, `out_proj`(Linear)를 지나 출력 칸 하나하나가 head 0~3의 결과를 모두 섞어서 받게 했다.
 
 ### 2.4 Block·GPT (LayerNorm, FeedForward, TransformerBlock, GPTModel, `calc_loss_batch`, generation)
+
+**전체 흐름 (`GPTModel.forward`)**
+
+`in_idx` `(B, T)`는 입구 `tok_emb + pos_emb`에서 `(B, T, C)`가 되고, 몸통 `trf_blocks`를 지나도 `(B, T, C)` 그대로이며, 출구 `final_norm` → `out_head`에서 `(B, T, V)` logits가 된다(Smoke 설정 `C = 64`, `V = 300`). shape가 바뀌는 곳은 입구(id → C칸)와 출구(C칸 → V칸) 두 군데뿐이다.
+
+**TransformerBlock (Pre-LN, FeedForward)**
+
+블록 하나는 `norm1 → att → + shortcut → norm2 → ff → + shortcut` 순서다. 먼저 token끼리 섞고(`att`), 그다음 token 하나씩 혼자 변환한다(`ff`). 각 단계는 정리(`norm`) → 작업 → 원래 값에 더하기 순서다.
+
+`norm`을 `att`·`ff` 직전에 두는 Pre-LN이라 shortcut 큰길에는 `+`만 남는다. 큰길에 부품이 없어 기울기가 맨 아래 블록까지 그대로 내려간다는 것이 알려진 장점이다. 다만 12층 모델 초기값에서 블록별 기울기를 재 본 것으로는 Post-LN과의 차이가 뚜렷하게 보이지 않았다.
+
+LayerNorm은 token 하나의 C칸끼리 평균·분산을 낸다. T 방향으로 묶으면 미래 token까지 영향이 가서 causal이 깨진다.
+
+`ff`는 `Linear(C, 4C) → GELU → Linear(4C, C)`로 `(B, T, 4C)`까지 펼쳤다가 다시 `(B, T, C)`로 줄인다. 줄이지 않으면 `(B, T, 4C)`라서 shortcut을 더할 때 shape가 안 맞는다(`RuntimeError: The size of tensor a (256) must match the size of tensor b (64) at non-singleton dimension 2`). 블록 출구가 입구와 같은 `(B, T, C)`여야 다음 블록에 그대로 넣어 `n_layers`개를 이어 쌓을 수 있다.
+
+**출구 (`final_norm`, `out_head`)와 loss (`calc_loss_batch`)**
+
+Pre-LN은 큰길에 LN이 없어서, 마지막에 `final_norm`을 한 번 거친 뒤 `out_head`에 넣는다. Smoke 초기값에서 logits std는 `final_norm`이 있으면 블록 2개 0.575, 12개 0.585로 비슷했다. 없으면 0.834, 0.980으로 층이 쌓일수록 커졌다.
+
+loss는 `(B, T, V)` logits와 `(B, T)` target을 `(B·T, V)`와 `(B·T,)`로 펼쳐 `F.cross_entropy`에 넘겼다. `(2, 4)`를 펼쳐 8개의 문제로 보고, 300은 문제마다의 답안지(보기) 개수다. `cross_entropy` 안에 softmax가 있어서 logits는 softmax 없이 그대로 넘겼다. softmax를 미리 걸면 안에서 한 번 더 걸려서, `V = 300`에서는 정답을 완벽히 맞혀도 loss가 4.71 아래로 내려가지 못한다(`ln 300 = 5.70`).
+
+**생성 (`generate_text_simple`)**
+
+한 바퀴는 이렇게 돈다. `idx[:, -context_size:]`로 뒤에서 `context_size`개만 자르고, `model`에 넣어 logits를 얻는다. 그다음 맨 마지막 token 자리 `[:, -1, :]`의 점수만 받아 `argmax`로 1등을 고르고, `torch.cat`으로 뒤에 붙인다. 한 바퀴마다 `idx`는 `(B, T)`에서 `(B, T + 1)`이 된다. softmax 전 점수지만 softmax는 크기 순서를 바꾸지 않으므로 1등은 같다. 자르지 않으면 33번째 token에서 인덱스 범위를 벗어나 `IndexError`로 멈춘다(`pos_emb`는 행 0~31인 표).
+
 ### 2.5 분류 (`prepare_for_classification`, `last_token_logits`)
 
 **`prepare_for_classification`**
