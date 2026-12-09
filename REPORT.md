@@ -29,6 +29,12 @@ text
 
 설명:
 
+**text → token ID.** 문자열을 UTF-8 byte로 바꾼 뒤, BPE로 자주 붙는 쌍을 새 ID 하나로 합쳐 긴 1줄짜리 token ID 목록을 만든다. 아직 B·T로 나뉘지 않은 한 줄이다. merge 없이 byte를 그대로 쓰면 token 수가 너무 많아지고, 한 번에 보는 32칸 창에 담기는 글이 짧아진다.
+
+**Dataset.** 긴 token 줄을 창 크기만큼 잘라 input을 만들고, target은 input을 한 칸 밀어서 만든다(`[5, 9, 2, 7]` → `[9, 2, 7, 1]`). target이 input과 같으면 그 자리의 다음 단어를 자기 자신으로 학습해 버린다. DataLoader가 이 쌍을 B개씩 묶어 `(B, T)`가 된다.
+
+**embedding.** `(B, T)` token 번호는 `tok_emb`·`pos_emb`를 지나 `(B, T, C)`가 된다. 번호는 숫자 하나일 뿐이고, embedding 표에서 한 줄(C칸)을 꺼내야 정보가 담긴다. 두 표는 `tok_emb` `(V, C)`, `pos_emb` `(context, C)`이고(Smoke 설정 `(300, 64)`, `(32, 64)`), 두 줄을 칸끼리 더하므로 C가 같아야 한다. `pos_emb`가 없으면 위치 관계가 없어진다.
+
 ---
 
 ## 2. 핵심 구현
